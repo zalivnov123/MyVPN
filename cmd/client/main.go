@@ -26,6 +26,7 @@ import (
 	"personalvpn/internal/config"
 	"personalvpn/internal/protocol"
 	"personalvpn/internal/tun"
+	"personalvpn/internal/wsconn"
 )
 
 var stats struct {
@@ -62,9 +63,9 @@ func defaultGateway() (winipcfg.LUID, netip.Addr, error) {
 	return luid, gw, nil
 }
 
-// dialVPN connects to the server over SSH (camouflage: DPI lets SSH through)
+// dialSSH connects to the server over SSH (camouflage: DPI lets SSH through)
 // and opens a forwarded channel to the VPN listener on the server's localhost.
-func dialVPN(cfg config.ClientConfig) (net.Conn, error) {
+func dialSSH(cfg config.ClientConfig) (net.Conn, error) {
 	keyPath := cfg.SSHKeyFile
 	if !filepath.IsAbs(keyPath) {
 		// Relative path: resolve against the executable's directory,
@@ -117,12 +118,44 @@ func dialVPN(cfg config.ClientConfig) (net.Conn, error) {
 		sshConn.Close()
 		return nil, fmt.Errorf("ssh forward to %s: %w", cfg.VPNAddr, err)
 	}
-	// Auth frame right after connecting.
 	if err := protocol.WritePacket(conn, []byte(cfg.Token)); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return conn, nil
+}
+
+// dialWS connects over WebSocket (Cloudflare-fronted fallback).
+func dialWS(cfg config.ClientConfig) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn, err := wsconn.Dial(ctx, cfg.WSURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := protocol.WritePacket(conn, []byte(cfg.Token)); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// dialVPN tries SSH transports first, then the WebSocket fallback.
+func dialVPN(cfg config.ClientConfig) (net.Conn, error) {
+	conn, err := dialSSH(cfg)
+	if err == nil {
+		return conn, nil
+	}
+	sshErr := err
+	if cfg.WSURL != "" {
+		conn, err := dialWS(cfg)
+		if err == nil {
+			log.Printf("connected via WebSocket fallback")
+			return conn, nil
+		}
+		return nil, fmt.Errorf("ssh: %v; ws: %v", sshErr, err)
+	}
+	return nil, sshErr
 }
 
 // runEcho is a diagnostic: send a frame every 2s and wait for the echo.

@@ -10,15 +10,19 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"net/netip"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"personalvpn/internal/config"
 	"personalvpn/internal/protocol"
 	"personalvpn/internal/tun"
+	"personalvpn/internal/wsconn"
 )
 
 func run(name string, args ...string) error {
@@ -301,6 +305,29 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("listening on %s (plain, reached via SSH forward)", cfg.ListenAddr)
+
+	// WebSocket listener (reached via nginx/Cloudflare for censorship fronting).
+	if cfg.WSAddr != "" {
+		wsPath := cfg.WSPath
+		if wsPath == "" {
+			wsPath = "/ws"
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc(wsPath, func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if err != nil {
+				return
+			}
+			log.Printf("ws client: %s", r.RemoteAddr)
+			go handle(wsconn.FromWS(c), dev, cfg)
+		})
+		go func() {
+			log.Printf("ws listening on %s%s", cfg.WSAddr, wsPath)
+			if err := http.ListenAndServe(cfg.WSAddr, mux); err != nil {
+				log.Printf("ws server: %v", err)
+			}
+		}()
+	}
 
 	for {
 		conn, err := ln.Accept()

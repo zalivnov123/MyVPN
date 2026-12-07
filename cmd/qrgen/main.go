@@ -63,6 +63,7 @@ func main() {
 		"vpn_addr":     cfg.VPNAddr,
 		"token":        cfg.Token,
 		"dns":          cfg.DNS,
+		"ws_url":       cfg.WSURL,
 		// bypass_domains are NOT included: the server sends them on connect,
 		// keeping this config small enough for a reliable QR code.
 	}

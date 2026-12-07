@@ -4,6 +4,7 @@
 package mobilelib
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	"personalvpn/internal/config"
 	"personalvpn/internal/protocol"
+	"personalvpn/internal/wsconn"
 )
 
 // Protector is implemented in Kotlin: VpnService.protect(fd) keeps the SSH
@@ -184,6 +186,35 @@ func Connect(configJSON string) (string, error) {
 		}
 		logf("port %s failed: %v", addr, lastErr)
 	}
+	// WebSocket fallback (Cloudflare-fronted) when direct SSH is blocked.
+	if vpnConn == nil && cfg.WSURL != "" {
+		logf("trying ws %s ...", cfg.WSURL)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		wc, err := wsconn.Dial(ctx, cfg.WSURL)
+		cancel()
+		if err == nil {
+			vpnConn = wc
+			if err := protocol.WritePacket(wc, []byte(cfg.Token)); err == nil {
+				wc.SetReadDeadline(time.Now().Add(10 * time.Second))
+				abuf := make([]byte, 2048)
+				an, rerr := protocol.ReadPacket(wc, abuf)
+				wc.SetReadDeadline(time.Time{})
+				if rerr == nil {
+					if rest, ok := strings.CutPrefix(string(abuf[:an]), "ip:"); ok {
+						assigned = rest
+						logf("connected via ws, assigned %s", assigned)
+					}
+				}
+			}
+			if assigned == "" {
+				vpnConn.Close()
+				vpnConn = nil
+				lastErr = fmt.Errorf("ws handshake failed")
+			}
+		} else {
+			lastErr = err
+		}
+	}
 	if vpnConn == nil {
 		return "", lastErr
 	}
@@ -196,6 +227,10 @@ func Connect(configJSON string) (string, error) {
 	mu.Unlock()
 
 	// SSH keepalive: detect dead connections while the phone sleeps.
+	if client == nil {
+		// WebSocket transport: no SSH keepalive (dead links surface via pump errors).
+		return assigned, nil
+	}
 	go func(sc *ssh.Client, g int64) {
 		t := time.NewTicker(15 * time.Second)
 		defer t.Stop()
