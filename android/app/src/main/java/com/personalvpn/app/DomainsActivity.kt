@@ -52,13 +52,17 @@ class DomainsActivity : ComponentActivity() {
             }
         }
 
-        root.addView(serverLabel)
-        root.addView(serverList)
-        root.addView(customLabel)
-        root.addView(edit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(saveBtn)
+        // Server list scrolls; input and button stay pinned at the bottom,
+        // above the keyboard.
+        val serverScroll = ScrollView(this).apply { addView(serverList) }
+        edit.minLines = 3
+        edit.maxLines = 5
 
-        val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        root.addView(serverLabel)
+        root.addView(serverScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(customLabel)
+        root.addView(edit)
+        root.addView(saveBtn)
+        setContentView(root)
     }
 }
