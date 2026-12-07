@@ -181,7 +181,9 @@ func Connect(configJSON string) (string, error) {
 		logf("trying %s ...", addr)
 		vpnConn, client, assigned, lastErr = connectVia(cfg, addr, signer, pubKey)
 		if lastErr == nil {
-			logf("connected via %s, assigned %s", addr, assigned)
+			// assigned may be "10.8.0.3/24;bypass=..." — log only the CIDR part.
+			cidr, _, _ := strings.Cut(assigned, ";")
+			logf("connected via %s, assigned %s", addr, cidr)
 			break
 		}
 		logf("port %s failed: %v", addr, lastErr)

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         val importFileBtn = Button(this).apply { text = "Импорт конфига (файл)" }
         val importQrBtn = Button(this).apply { text = "Импорт конфига (QR)" }
         val appPickerBtn = Button(this).apply { text = "Приложения в обход VPN" }
+        val domainsBtn = Button(this).apply { text = "Сайты в обход VPN" }
         logText = TextView(this).apply {
             textSize = 12f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
         root.addView(importQrBtn)
         root.addView(importFileBtn)
         root.addView(appPickerBtn)
+        root.addView(domainsBtn)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
 
@@ -88,6 +90,9 @@ class MainActivity : ComponentActivity() {
         }
         appPickerBtn.setOnClickListener {
             startActivity(Intent(this, AppPickerActivity::class.java))
+        }
+        domainsBtn.setOnClickListener {
+            startActivity(Intent(this, DomainsActivity::class.java))
         }
 
         VpnEvents.activityListener = { state, msg -> runOnUiThread { refresh(); if (msg != null) appendLog(msg) } }

@@ -30,6 +30,8 @@ class MyVpnService : VpnService() {
         @Volatile var tunnelIp = ""
             private set
         @Volatile var shouldRun = false
+        @Volatile var serverDomains: List<String> = emptyList()
+            private set
 
         fun requestStop(context: Context) {
             shouldRun = false
@@ -99,6 +101,7 @@ class MyVpnService : VpnService() {
                 val srvDomains = if (gparts.size == 2 && gparts[1].startsWith("bypass=")) {
                     gparts[1].removePrefix("bypass=").split(",").filter { it.isNotBlank() }
                 } else emptyList()
+                serverDomains = srvDomains
                 Log.i("MyVPN", "worker: connected, $cidr, ${srvDomains.size} bypass domains from server")
                 tunnelIp = cidr
                 val addr = cidr.substringBefore('/')
@@ -166,6 +169,10 @@ class MyVpnService : VpnService() {
         val out = mutableListOf<Pair<String, Int>>()
         val domains = mutableSetOf<String>()
         domains.addAll(srvDomains)
+        // User's custom list from the "Сайты в обход VPN" screen.
+        val custom = getSharedPreferences("myvpn", Context.MODE_PRIVATE)
+            .getString("custom_domains", "") ?: ""
+        custom.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { domains.add(it) }
         try {
             val cfg = JSONObject(configText)
             cfg.optJSONArray("bypass_domains")?.let { arr ->
